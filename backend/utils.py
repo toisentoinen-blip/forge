@@ -5,6 +5,7 @@ import json
 import safetensors.torch
 import backend.misc.checkpoint_pickle
 from backend.operations_gguf import ParameterGGUF
+from backend.model_compatibility import ensure_supported_architecture
 
 
 def read_arbitrary_config(directory):
@@ -19,13 +20,16 @@ def read_arbitrary_config(directory):
     return config_data
 
 
-def load_torch_file(ckpt, safe_load=False, device=None):
+def load_torch_file(ckpt, safe_load=False, device=None, check_architecture=False):
     if device is None:
         device = torch.device("cpu")
     if ckpt.lower().endswith(".safetensors"):
         sd = safetensors.torch.load_file(ckpt, device=device.type)
     elif ckpt.lower().endswith(".gguf"):
         reader = gguf.GGUFReader(ckpt)
+        # Inspect the directory before ParameterGGUF copies large weights.
+        if check_architecture:
+            ensure_supported_architecture((str(t.name) for t in reader.tensors), ckpt)
         sd = {}
         for tensor in reader.tensors:
             sd[str(tensor.name)] = ParameterGGUF(tensor)
@@ -44,6 +48,8 @@ def load_torch_file(ckpt, safe_load=False, device=None):
             sd = pl_sd["state_dict"]
         else:
             sd = pl_sd
+    if check_architecture and not ckpt.lower().endswith(".gguf"):
+        ensure_supported_architecture(sd, ckpt)
     return sd
 
 
