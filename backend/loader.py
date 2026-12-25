@@ -12,6 +12,7 @@ from transformers import modeling_utils
 from backend import memory_management
 from backend.utils import read_arbitrary_config, load_torch_file, beautiful_print_gguf_state_dict_statics
 from backend.state_dict import try_filter_state_dict, load_state_dict
+from backend.model_compatibility import guess_supported_model
 from backend.operations import using_forge_operations
 from backend.nn.vae import IntegratedAutoencoderKL
 from backend.nn.clip import IntegratedCLIP
@@ -447,9 +448,10 @@ def preprocess_state_dict(sd):
 
 
 def split_state_dict(sd, additional_state_dicts: list = None):
-    sd = load_torch_file(sd)
+    checkpoint = sd
+    sd = load_torch_file(checkpoint, check_architecture=True)
     sd = preprocess_state_dict(sd)
-    guess = huggingface_guess.guess(sd)
+    guess = guess_supported_model(sd, checkpoint, huggingface_guess.guess)
 
     if isinstance(additional_state_dicts, list):
         for asd in additional_state_dicts:
@@ -496,10 +498,8 @@ if not chroma_is_in_huggingface_guess:
         unet_remove_config = ['guidance_embed']
 @torch.inference_mode()
 def forge_loader(sd, additional_state_dicts=None):
-    try:
-        state_dicts, estimated_config = split_state_dict(sd, additional_state_dicts=additional_state_dicts)
-    except:
-        raise ValueError('Failed to recognize model type!')
+    # Preserve actionable detection, file-read and component-load errors.
+    state_dicts, estimated_config = split_state_dict(sd, additional_state_dicts=additional_state_dicts)
     
     if not chroma_is_in_huggingface_guess \
         and estimated_config.huggingface_repo == "black-forest-labs/FLUX.1-schnell"  \
