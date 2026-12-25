@@ -1553,10 +1553,10 @@ class StableDiffusionProcessingTxt2Img(StableDiffusionProcessing):
         if not self.enable_hr:
             return
 
-        if self.hr_prompt == '':
+        if self.hr_prompt in (None, ''):
             self.hr_prompt = self.prompt
 
-        if self.hr_negative_prompt == '':
+        if self.hr_negative_prompt in (None, ''):
             self.hr_negative_prompt = self.negative_prompt
 
         if isinstance(self.hr_prompt, list):

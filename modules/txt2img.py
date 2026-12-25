@@ -7,7 +7,6 @@ from modules.infotext_utils import create_override_settings_dict, parse_generati
 from modules.shared import opts
 import modules.shared as shared
 from modules.ui import plaintext_to_html
-from PIL import Image
 import gradio as gr
 from modules_forge import main_thread
 
@@ -60,19 +59,32 @@ def txt2img_create_processing(id_task: str, request: gr.Request, prompt: str, ne
 
 
 def txt2img_upscale_function(id_task: str, request: gr.Request, gallery, gallery_index, generation_info, *args):
-    assert len(gallery) > 0, 'No image to upscale'
+    if not gallery:
+        return gallery, generation_info, 'No image to upscale.', ''
 
     if gallery_index < 0 or gallery_index >= len(gallery):
         return gallery, generation_info, f'Bad image index: {gallery_index}', ''
 
-    geninfo = json.loads(generation_info)
+    try:
+        geninfo = json.loads(generation_info)
+    except (TypeError, ValueError):
+        geninfo = None
 
-    #   catch situation where user tries to hires-fix the grid: probably a mistake, results can be bad aspect ratio - just don't do it
+    infotexts = geninfo.get('infotexts') if isinstance(geninfo, dict) else None
+    if not isinstance(infotexts, list):
+        return gallery, generation_info, 'The gallery has no generation details for upscaling.', ''
+
     first_image_index = geninfo.get('index_of_first_image', 0)
-    #   catch if user tries to upscale a control image, this function will fail later trying to get infotext that doesn't exist
-    count_images = len(geninfo.get('infotexts'))        #   note: we have batch_size in geninfo, but not batch_count
-    if len(gallery) > 1 and (gallery_index < first_image_index or gallery_index >= count_images):
+    if gallery_index < first_image_index or gallery_index >= len(infotexts):
         return gallery, generation_info, 'Unable to upscale grid or control images.', ''
+
+    infotext = infotexts[gallery_index]
+    if not isinstance(infotext, str) or not infotext.strip():
+        return gallery, generation_info, 'The selected image has no generation details.', ''
+
+    source = infotext_utils.image_from_url_text(gallery[gallery_index])
+    if source is None:
+        return gallery, generation_info, 'Could not load the selected image.', ''
 
     p = txt2img_create_processing(id_task, request, *args, force_enable_hr=True)
     p.batch_size = 1
@@ -80,16 +92,14 @@ def txt2img_upscale_function(id_task: str, request: gr.Request, gallery, gallery
     # txt2img_upscale attribute that signifies this is called by txt2img_upscale
     p.txt2img_upscale = True
 
-    image_info = gallery[gallery_index]
-    p.firstpass_image = infotext_utils.image_from_url_text(image_info)
+    p.firstpass_image = source.convert('RGB')
 
-    parameters = parse_generation_parameters(geninfo.get('infotexts')[gallery_index], [])
+    parameters = parse_generation_parameters(infotext, [])
     p.seed = parameters.get('Seed', -1)
     p.subseed = parameters.get('Variation seed', -1)
 
     #   update processing width/height based on actual dimensions of source image
-    p.width = gallery[gallery_index][0].size[0]
-    p.height = gallery[gallery_index][0].size[1]
+    p.width, p.height = p.firstpass_image.size
     p.extra_generation_params['Original Size'] = f'{args[8]}x{args[7]}'
 
     p.override_settings['save_images_before_highres_fix'] = False
@@ -110,7 +120,7 @@ def txt2img_upscale_function(id_task: str, request: gr.Request, gallery, gallery
             new_gallery.append(image)
         if i == gallery_index:
             new_gallery.extend(processed.images)
-        
+
     new_index = gallery_index
     if insert:
         new_index += 1

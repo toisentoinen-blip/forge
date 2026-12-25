@@ -23,7 +23,7 @@ from modules.shared import opts, cmd_opts
 
 import modules.infotext_utils as parameters_copypaste
 import modules.shared as shared
-from modules import prompt_parser
+from modules import extras, prompt_parser
 from modules.infotext_utils import image_from_url_text, PasteField
 from modules_forge.forge_canvas.canvas import ForgeCanvas, canvas_head
 from modules_forge import main_entry, forge_space
@@ -942,7 +942,7 @@ def create_ui():
                     ))
 
         image.change(
-            fn=wrap_gradio_call_no_job(modules.extras.run_pnginfo),
+            fn=wrap_gradio_call_no_job(extras.run_pnginfo),
             inputs=[image],
             outputs=[html, generation_info, html2],
         )
